@@ -26,12 +26,66 @@ npm install
 cp .env.example .env    # then add your key and pick a model
 npm test                # runs without a key
 npm run grade -- q1 "a hash function turns the key into an index"
-npm run eval            # grades all 60 answers once
+npm run eval            # grades all 60; displays development metrics only
 ```
 
 **Use the Gemini API.** Any Gemini model is fine, and it's almost free. Set the one you want in `.env`.
 
+### Measured evaluation
+
+The current pricing estimate is verified for `MODEL=google:gemini-3.5-flash-lite`;
+the evaluator rejects other models until its pricing is updated. The older
+starter model may not be available to new API users.
+
+```powershell
+npm test
+npm run typecheck
+npm run eval -- --label baseline --split all --output '..\assets\results\baseline.json'
+```
+
+Run from the project directory. Output paths are configurable; omit `--output`
+to save under `results/`. Existing evidence is never overwritten. Each grade is
+checkpointed, and an API error stops the run with a nonzero exit code while
+preserving partial results. A failed or partial run is not a complete benchmark.
+If an interrupted run has no active process, repeat its command with `--resume`.
+This validates the configuration, data, and grader/model source snapshots,
+backs up the previous evidence, and skips already recorded grades (including
+recorded failures; it does not silently retry them). Never resume concurrently
+with another evaluator writing the same file.
+The evaluator waits five seconds before each request to stay below the free-tier
+15 requests/minute limit; this scheduling delay is excluded from grade latency.
+After a rate-limit error, wait at least the provider's requested cooldown before
+resuming. Add `--retry-failed` alongside `--resume` to retry the last recorded
+failure instead of retaining it. Its original evidence is kept in the backup;
+earlier failed attempts with unavailable usage are not included in token costs.
+
+The deterministic split reserves 15 answers (five per question, sampled across
+score-ordered blocks) and leaves 45 for development. `--split dev` or
+`--split holdout` limits a run to that subset. Only development summaries are
+displayed, even for an all-answer run; do not inspect holdout rows until the
+improved grader is frozen. Initial orientation included reading all answers,
+so this is a tuning holdout, not a fully blind dataset.
+
+Evidence includes source snapshots, data/dependency hashes, selected IDs, raw
+replies, scores, latency, and SDK token usage. Exact agreement counts failed or
+invalid grades as disagreements; mean absolute error uses valid grades only.
+Costs are standard paid-tier estimates using published input/output rates,
+including thinking output tokens. Missing usage is not estimated, and retry
+costs without returned usage are not known. Actual free-tier charges may be zero.
+
 ## What to do
+
+### Grader changes
+
+The grader now uses the full supplied rubric when the question text matches a
+rubric heading; other questions use their supplied summary with general score
+anchors. Student answers are serialized as untrusted user content, separate
+from system grading instructions. This reduces instruction-following risk but
+does not prove immunity to prompt injection. Scores must have the requested
+leading integer format; malformed responses return `null` with a warning and
+the original reply. The public `gradeAnswer` signature and return shape remain
+unchanged. Generation uses temperature 0 and a 256-token output cap; generation
+can still vary.
 
 1. **Measure the current grader.** How often does it agree with the professor? Decide what "agree" should mean here and tell us why.
 2. **Find where it goes wrong.** Look at the actual answers it gets wrong. Group the problems into types, and tell us what causes each one.
